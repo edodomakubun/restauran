@@ -264,7 +264,7 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 function buildSheet1Xml(report) {
   const s = report.summary;
   const rows = [
-    [{ v: '  LAPORAN PENJUALAN RESTOORDER', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }],
+    [{ v: '  LAPORAN PENJUALAN DAPUR LARIS MANIS', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }],
     [
       { v: `  Tipe: ${report.range.modeLabel} · Periode: ${report.range.label} · Status: ${report.statusScopeLabel} · Ekspor: ${new Date(report.generatedAt).toLocaleString('id-ID')}`, s: 2 },
       { v: '', s: 2 },

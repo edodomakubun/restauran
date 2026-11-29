@@ -120,7 +120,7 @@ test('buildWorkbookBytes produces valid PKZIP OOXML .xlsx with 3 sheets and SUM 
   assert.ok(text.includes('xl/worksheets/sheet2.xml'));
   assert.ok(text.includes('xl/worksheets/sheet3.xml'));
   assert.ok(text.includes('<f>SUM('));
-  assert.ok(text.includes('LAPORAN PENJUALAN RESTOORDER'));
+  assert.ok(text.includes('LAPORAN PENJUALAN DAPUR LARIS MANIS'));
 
   // Yearly mode includes 3 summary sheets + 12 monthly sheets = 15 sheets
   const yearlyReport = buildSalesReport(SAMPLE_ORDERS, {
