@@ -1616,3 +1616,85 @@ export function renderPagination({
 
   return { page: safePage, totalPages, startIndex, endIndex };
 }
+
+/**
+ * Mengelola kartu grid yang dapat diperluas di tempat (expand/collapse + click-outside + auto-scroll).
+ */
+export function createExpandableGridController({
+  gridId,
+  expandedSelector,
+  insideSelector,
+  onRender,
+  signal,
+}) {
+  const expandedIds = new Set();
+  const prefersReduced = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  const runTransition = (fn) => {
+    if (!prefersReduced() && typeof document.startViewTransition === 'function') {
+      return document.startViewTransition(fn);
+    }
+    fn();
+    return null;
+  };
+
+  const scrollIntoView = (id) => {
+    const grid = document.getElementById(gridId);
+    if (!grid) return;
+    const cardEl = Array.from(grid.querySelectorAll(expandedSelector)).find(
+      (node) => node.dataset.orderId === String(id)
+    );
+    if (!cardEl) return;
+    const rect = cardEl.getBoundingClientRect();
+    const vh = globalThis.innerHeight || document.documentElement.clientHeight;
+    if (rect.top >= 12 && rect.bottom <= vh - 12) return;
+    const block = rect.height > vh - 24 ? 'start' : 'nearest';
+    cardEl.scrollIntoView({ behavior: prefersReduced() ? 'auto' : 'smooth', block, inline: 'nearest' });
+  };
+
+  const scheduleScroll = (id, transition) => {
+    const run = () => setTimeout(() => scrollIntoView(id), prefersReduced() ? 0 : 260);
+    if (transition?.finished && typeof transition.finished.then === 'function') {
+      transition.finished.then(run, run);
+    } else {
+      run();
+    }
+  };
+
+  const toggle = (id) => {
+    const willExpand = !expandedIds.has(id);
+    const transition = runTransition(() => {
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      onRender();
+    });
+    if (willExpand) scheduleScroll(id, transition);
+  };
+
+  const expand = (id) => {
+    expandedIds.add(id);
+    onRender();
+    setTimeout(() => scrollIntoView(id), prefersReduced() ? 0 : 260);
+  };
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (expandedIds.size === 0) return;
+      if (e.target instanceof Element && e.target.closest(`${insideSelector}, .modal, .modal-backdrop`)) {
+        return;
+      }
+      runTransition(() => {
+        expandedIds.clear();
+        onRender();
+      });
+    },
+    { signal }
+  );
+
+  return {
+    isExpanded: (id) => expandedIds.has(id),
+    toggle,
+    expand,
+  };
+}

@@ -4,6 +4,7 @@
 import {
   apiFetch,
   applyOptimisticOrderPatch,
+  createExpandableGridController,
   el,
   formatElapsed,
   formatOrderDateTimeDetail,
@@ -64,65 +65,15 @@ export function mount(ctx) {
   let activeFilter = 'active';
   let serviceFilter = 'all';
   let sectionFilter = 'all';
-  const expandedChefOrderIds = new Set();
   const inFlightKeys = new Set();
 
-  const runChefGridTransition = (fn) => {
-    const reduceMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!reduceMotion && typeof document.startViewTransition === 'function') {
-      return document.startViewTransition(fn);
-    }
-    fn();
-    return null;
-  };
-
-  const scrollExpandedChefCardIntoView = (orderId) => {
-    const reduceMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const grid = document.getElementById('chef-grid');
-    if (!grid) return;
-    const cardEl = Array.from(grid.querySelectorAll('.chef-ticket-wrap.is-expanded')).find(
-      (node) => node.dataset.orderId === String(orderId)
-    );
-    if (!cardEl) return;
-    const rect = cardEl.getBoundingClientRect();
-    const vh = globalThis.innerHeight || document.documentElement.clientHeight;
-    if (rect.top >= 12 && rect.bottom <= vh - 12) return;
-    const block = rect.height > vh - 24 ? 'start' : 'nearest';
-    cardEl.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block, inline: 'nearest' });
-  };
-
-  const toggleChefOrderExpand = (orderId) => {
-    const willExpand = !expandedChefOrderIds.has(orderId);
-    const transition = runChefGridTransition(() => {
-      if (expandedChefOrderIds.has(orderId)) expandedChefOrderIds.delete(orderId);
-      else expandedChefOrderIds.add(orderId);
-      renderTickets();
-    });
-    if (willExpand) {
-      const reduceMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const scheduleScroll = () => setTimeout(() => scrollExpandedChefCardIntoView(orderId), reduceMotion ? 0 : 260);
-      if (transition && transition.finished && typeof transition.finished.then === 'function') {
-        transition.finished.then(scheduleScroll, scheduleScroll);
-      } else {
-        scheduleScroll();
-      }
-    }
-  };
-
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (expandedChefOrderIds.size === 0) return;
-      if (e.target instanceof Element && e.target.closest('.chef-ticket, .modal, .modal-backdrop')) {
-        return;
-      }
-      runChefGridTransition(() => {
-        expandedChefOrderIds.clear();
-        renderTickets();
-      });
-    },
-    { signal }
-  );
+  const chefExpandCtrl = createExpandableGridController({
+    gridId: 'chef-grid',
+    expandedSelector: '.chef-ticket-wrap.is-expanded',
+    insideSelector: '.chef-ticket',
+    onRender: () => renderTickets(),
+    signal,
+  });
 
   function deriveOptimisticOrder(ordCopy, payload) {
     const nextStatus = payload.status;
@@ -407,9 +358,10 @@ export function mount(ctx) {
       return;
     }
 
+    const frag = document.createDocumentFragment();
     filtered.forEach((ord, idx) => {
       const st = statusLabel(ord.status);
-      const isExpanded = expandedChefOrderIds.has(ord.id);
+      const isExpanded = chefExpandCtrl.isExpanded(ord.id);
       const tableText =
         ord.serviceType === 'dine_in' ? `Meja ${ord.tableNumber || '-'}` : 'Dibungkus';
 
@@ -495,13 +447,13 @@ export function mount(ctx) {
           title: isExpanded ? 'Klik area kartu untuk menciutkan' : 'Klik kartu untuk memperluas detail pesanan',
           onClick: (e) => {
             if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea')) return;
-            toggleChefOrderExpand(ord.id);
+            chefExpandCtrl.toggle(ord.id);
           },
           onKeyDown: (e) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              toggleChefOrderExpand(ord.id);
+              chefExpandCtrl.toggle(ord.id);
             }
           },
         },
@@ -522,7 +474,7 @@ export function mount(ctx) {
       );
 
       const safeChefTransName = `chef-card-${String(ord.id || '').replace(/[^a-zA-Z0-9_-]/g, '')}`;
-      grid.appendChild(
+      frag.appendChild(
         el(
           'div',
           {
@@ -534,6 +486,7 @@ export function mount(ctx) {
         )
       );
     });
+    grid.replaceChildren(frag);
   };
 
   for (const btn of document.querySelectorAll('.chef-filter')) {

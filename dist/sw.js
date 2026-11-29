@@ -1,4 +1,4 @@
-const CACHE_NAME = 'restoorder-shell-v118';
+const CACHE_NAME = 'restoorder-shell-v121';
 const APP_SHELL_ASSETS = [
   './css/adminlte.css',
   './css/restaurant.css',
