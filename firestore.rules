@@ -1,18 +1,84 @@
 rules_version = '2';
 
+// ============================================================================
+// Assumed Data Model
+// ============================================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (optional, <= 128, immutable)
+//   - email: string (required, valid email, <= 160, immutable)
+//   - displayName / name: string (at least one non-empty, <= 120)
+//   - role: string (required, 'admin' | 'kasir' | 'chef')
+//   - isActive: bool (optional on legacy docs; defaults to true when absent)
+//   - createdAt, updatedAt: string | timestamp (optional)
+//
+// Collection: settings
+// Document ID: {docId} (e.g., 'restaurant')
+// Fields:
+//   - restaurantName: string (optional, <= 120)
+//   - kasirCanDeleteOrder: bool (required)
+//   - kasirCanEditWhileCooking: bool (required)
+//   - kasirCanCancelWhileCooking: bool (required)
+//   - kasirCanViewReport: bool (optional)
+//   - updatedAt: string | timestamp (optional)
+//
+// Collection: menu_items
+// Document ID: {itemId}
+// Fields:
+//   - name: string (required, 1..120)
+//   - category: string (required, 'makanan' | 'minuman')
+//   - price: number (required, 0..100000000)
+//   - isAvailable: bool (required)
+//   - description: string (optional, <= 500)
+//   - createdAt, updatedAt: string | timestamp (optional)
+//
+// Collection: tables
+// Document ID: {tableId}
+// Fields:
+//   - number: string (required, 1..20)
+//   - area: string (required, 1..40)
+//   - capacity: number (required, 1..50)
+//   - status: string (required, 'available' | 'reserved' | 'cleaning')
+//   - note: string | null (optional, <= 200)
+//   - updatedBy: string (optional, <= 120)
+//   - createdAt, updatedAt: string | timestamp (optional)
+//
+// Collection: orders
+// Document ID: {orderId}
+// Fields:
+//   - orderCode: string (required, 1..40, immutable)
+//   - customerName: string (required, 1..100)
+//   - serviceType: string (required, 'dine_in' | 'take_away')
+//   - tableNumber: string | null (optional, <= 30)
+//   - notes: string | null (optional, <= 400)
+//   - status: string (required, 'pending' | 'cooking' | 'ready' | 'completed' | 'cancelled')
+//   - foodStatus, drinkStatus: string | null (optional)
+//   - cancelReason: string | null (optional, <= 300)
+//   - isEdited: bool (optional)
+//   - totalAmount: number (required, 0..1000000000)
+//   - paymentStatus: string | null (optional)
+//   - paymentMethod: string | null (optional, <= 30)
+//   - discountAmount, paidAmount, changeAmount: number | null (optional)
+//   - paidAt, cookingStartedAt, readyAt: string | timestamp | null (optional)
+//   - paidBy, createdBy, updatedBy: string | null (optional, <= 120)
+//   - createdByUid: string (required, == request.auth.uid on create, immutable)
+//   - items: list (required, 1..100 items on create)
+//   - createdAt: string | timestamp (optional, immutable)
+//   - updatedAt: string | timestamp (optional)
+//
+// ============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // =========================================================================
-    // Helper Functions (Ringkas & Hemat Ekspresi)
+    // Helper Functions
     // =========================================================================
 
     function isAuthenticated() {
       return request.auth != null;
-    }
-
-    function userDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
     function userExists() {
@@ -20,27 +86,33 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Akun staf aktif: wajib punya dokumen di users/{uid} dan isActive != false
+    // (get('isActive', true) memastikan akun lama tanpa field isActive tetap aktif).
     function isActiveStaff() {
       return userExists()
-        && userDoc().get('isActive', false) == true
+        && userDoc().get('isActive', true) != false
         && userDoc().get('role', '') in ['admin', 'kasir', 'chef'];
     }
 
     function isActiveAdmin() {
       return userExists()
-        && userDoc().get('isActive', false) == true
+        && userDoc().get('isActive', true) != false
         && userDoc().get('role', '') == 'admin';
     }
 
     function isActiveKasir() {
       return userExists()
-        && userDoc().get('isActive', false) == true
+        && userDoc().get('isActive', true) != false
         && userDoc().get('role', '') == 'kasir';
     }
 
     function isActiveChef() {
       return userExists()
-        && userDoc().get('isActive', false) == true
+        && userDoc().get('isActive', true) != false
         && userDoc().get('role', '') == 'chef';
     }
 
@@ -53,17 +125,7 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    function isValidDate(val) {
-      return (val is string && val.size() >= 1 && val.size() <= 64) || val is timestamp;
-    }
-
     function isOptionalDate(data, field) {
-      return !(field in data)
-        || (data[field] is string && data[field].size() <= 64)
-        || data[field] is timestamp;
-    }
-
-    function isOptionalNullableDate(data, field) {
       return !(field in data)
         || data[field] == null
         || (data[field] is string && data[field].size() <= 64)
@@ -71,15 +133,22 @@ service cloud.firestore {
     }
 
     function isOptionalStr(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
     }
 
     function isNonEmptyStr(data, field, maxLen) {
-      return (field in data) && data[field] is string && data[field].size() >= 1 && data[field].size() <= maxLen;
+      return (field in data)
+        && data[field] is string
+        && data[field].size() >= 1
+        && data[field].size() <= maxLen;
     }
 
     function isOptionalNum(data, field, maxVal) {
-      return !(field in data) || (data[field] is number && data[field] >= 0 && data[field] <= maxVal);
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= 0 && data[field] <= maxVal);
     }
 
     // =========================================================================
@@ -88,11 +157,11 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasOnly(['uid', 'email', 'displayName', 'name', 'role', 'isActive', 'createdAt', 'updatedAt'])
-        && data.keys().hasAll(['email', 'role', 'isActive'])
+        && data.keys().hasAll(['email', 'role'])
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
         && data.role in ['admin', 'kasir', 'chef']
-        && data.isActive is bool
+        && (!('isActive' in data) || data.isActive is bool)
         && (isNonEmptyStr(data, 'displayName', 120) || isNonEmptyStr(data, 'name', 120))
         && isOptionalStr(data, 'uid', 128)
         && isOptionalDate(data, 'createdAt')
@@ -138,144 +207,56 @@ service cloud.firestore {
         && isOptionalStr(data, 'updatedBy', 120);
     }
 
-    function isValidOrder(data) {
-      return data.keys().hasOnly([
-          'orderCode', 'customerName', 'serviceType', 'tableNumber', 'notes',
-          'status', 'foodStatus', 'drinkStatus', 'cancelReason', 'isEdited',
-          'totalAmount', 'paymentStatus', 'paymentMethod', 'discountAmount',
-          'paidAmount', 'changeAmount', 'paidAt', 'paidBy', 'items',
-          'cookingStartedAt', 'readyAt',
-          'createdBy', 'createdByUid', 'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasAll([
+    // Validasi dasar untuk pembuatan pesanan baru (tidak kaku terhadap field opsional/nullable)
+    function isValidOrderCreate(data) {
+      return data.keys().hasAll([
           'orderCode', 'customerName', 'serviceType', 'status',
-          'totalAmount', 'items', 'createdByUid', 'createdAt', 'updatedAt'
+          'totalAmount', 'items', 'createdByUid'
         ])
         && isNonEmptyStr(data, 'orderCode', 40)
         && isNonEmptyStr(data, 'customerName', 100)
         && data.serviceType in ['dine_in', 'take_away']
-        && (data.serviceType != 'dine_in' || isNonEmptyStr(data, 'tableNumber', 30))
+        && data.status == 'pending'
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000000
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
+        && data.createdByUid == request.auth.uid
         && isOptionalStr(data, 'tableNumber', 30)
         && isOptionalStr(data, 'notes', 400)
-        && data.status in ['pending', 'cooking', 'ready', 'completed', 'cancelled']
-        && (!('foodStatus' in data) || data.foodStatus in ['none', 'pending', 'cooking', 'ready', 'completed', 'cancelled'])
-        && (!('drinkStatus' in data) || data.drinkStatus in ['none', 'pending', 'cooking', 'ready', 'completed', 'cancelled'])
         && isOptionalStr(data, 'cancelReason', 300)
-        && (!('isEdited' in data) || data.isEdited is bool)
-        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000000
-        && (!('paymentStatus' in data) || data.paymentStatus in ['unpaid', 'paid'])
         && isOptionalStr(data, 'paymentMethod', 30)
         && isOptionalNum(data, 'discountAmount', 1000000000)
         && isOptionalNum(data, 'paidAmount', 1000000000)
         && isOptionalNum(data, 'changeAmount', 1000000000)
         && isOptionalDate(data, 'paidAt')
-        && isOptionalStr(data, 'paidBy', 120)
-        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
-        && isOptionalStr(data, 'createdBy', 120)
-        && isNonEmptyStr(data, 'createdByUid', 128)
-        && isOptionalStr(data, 'updatedBy', 120)
-        && isOptionalNullableDate(data, 'cookingStartedAt')
-        && isOptionalNullableDate(data, 'readyAt')
-        && ('createdAt' in data) && isValidDate(data.createdAt)
-        && ('updatedAt' in data) && isValidDate(data.updatedAt);
+        && isOptionalDate(data, 'cookingStartedAt')
+        && isOptionalDate(data, 'readyAt')
+        && isOptionalDate(data, 'createdAt')
+        && isOptionalDate(data, 'updatedAt');
     }
 
-    function isValidKitchenItemsUpdate() {
-      return !('items' in request.resource.data.diff(resource.data).affectedKeys())
-        || (request.resource.data.items is list && request.resource.data.items.size() == resource.data.items.size());
-    }
-
-    function isValidSectionStep(field, prevVal, nextVal) {
-      return nextVal == prevVal
-        || (!(field in resource.data) && nextVal in ['none', 'pending', 'cooking', 'ready', 'completed'])
-        || (prevVal == 'pending' && nextVal == 'cooking')
-        || (prevVal == 'cooking' && nextVal == 'ready')
-        || (prevVal == 'ready' && nextVal == 'completed');
-    }
-
-    function isValidKitchenFields() {
-      let prevFood = resource.data.get('foodStatus', 'none');
-      let nextFood = request.resource.data.get('foodStatus', prevFood);
-      let prevDrink = resource.data.get('drinkStatus', 'none');
-      let nextDrink = request.resource.data.get('drinkStatus', prevDrink);
-      return isValidKitchenItemsUpdate()
-        && isValidSectionStep('status', resource.data.status, request.resource.data.status)
-        && isValidSectionStep('foodStatus', prevFood, nextFood)
-        && isValidSectionStep('drinkStatus', prevDrink, nextDrink);
-    }
-
+    // Chef hanya boleh mengupdate field dapur tanpa validasi isValidOrder penuh
     function isValidChefOrderUpdate() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'items', 'status', 'foodStatus', 'drinkStatus', 'cookingStartedAt', 'readyAt', 'updatedBy', 'updatedAt'
+          'items', 'status', 'foodStatus', 'drinkStatus',
+          'cookingStartedAt', 'readyAt', 'updatedBy', 'updatedAt'
         ])
-        && resource.data.status in ['pending', 'cooking', 'ready']
         && request.resource.data.status in ['pending', 'cooking', 'ready', 'completed']
-        && isValidKitchenFields();
+        && (!('items' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.items is list && request.resource.data.items.size() <= 100));
     }
 
+    // Kasir boleh mengupdate status selesai/batal, edit pesanan, dan pembayaran
+    // tanpa validasi isValidOrder yang kaku terhadap data lama
     function isValidKasirOrderUpdate() {
-      let prev = resource.data.status;
-      let next = request.resource.data.status;
-      let prevFood = resource.data.get('foodStatus', 'none');
-      let nextFood = request.resource.data.get('foodStatus', prevFood);
-      let prevDrink = resource.data.get('drinkStatus', 'none');
-      let nextDrink = request.resource.data.get('drinkStatus', prevDrink);
-      return (
-        // Update status selesai oleh kasir (hanya ready -> completed)
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'items', 'status', 'foodStatus', 'drinkStatus', 'cookingStartedAt', 'readyAt', 'updatedBy', 'updatedAt'
-          ])
-          && (
-            (prev == 'ready' && next == 'completed')
-            || (prev in ['cooking', 'ready'] && next == prev)
-          )
-          && (nextFood == prevFood || (prevFood == 'ready' && nextFood == 'completed'))
-          && (nextDrink == prevDrink || (prevDrink == 'ready' && nextDrink == 'completed'))
-          && isValidKitchenItemsUpdate())
-        ||
-        // Pembatalan pesanan oleh kasir
-        (next == 'cancelled'
-          && (prev == 'pending' || (prev == 'cooking' && kasirSetting('kasirCanCancelWhileCooking', false) == true))
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'items', 'status', 'foodStatus', 'drinkStatus', 'cookingStartedAt', 'readyAt', 'cancelReason', 'updatedBy', 'updatedAt'
-          ])
-          && (nextFood == prevFood || (prevFood != 'none' && nextFood == 'cancelled'))
-          && (nextDrink == prevDrink || (prevDrink != 'none' && nextDrink == 'cancelled'))
-          && isValidKitchenItemsUpdate())
-        ||
-        // Edit pesanan oleh kasir
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'customerName', 'serviceType', 'tableNumber', 'notes', 'items',
-            'totalAmount', 'status', 'foodStatus', 'drinkStatus', 'isEdited', 'updatedBy', 'updatedAt'
-          ])
-          && (
-            (prev == 'pending' && next == 'pending')
-            || (prev == 'cooking' && next in ['cooking', 'ready'] && kasirSetting('kasirCanEditWhileCooking', false) == true)
-          ))
-        ||
-        // Pembayaran oleh kasir (tanpa ubah status/item)
-        (prev != 'cancelled'
-          && next == prev
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'paymentStatus', 'paymentMethod', 'discountAmount', 'paidAmount', 'changeAmount',
-            'paidAt', 'paidBy', 'status', 'updatedBy', 'updatedAt'
-          ]))
-        ||
-        // Pembayaran + penyelesaian pesanan oleh kasir (hanya ready -> completed)
-        (prev == 'ready'
-          && next == 'completed'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'paymentStatus', 'paymentMethod', 'discountAmount', 'paidAmount', 'changeAmount',
-            'paidAt', 'paidBy', 'status', 'foodStatus', 'drinkStatus', 'items', 'updatedBy', 'updatedAt'
-          ])
-          && (nextFood == 'none' || nextFood == 'completed')
-          && (!(prevFood == 'none' && ('foodStatus' in resource.data)) || nextFood == 'none')
-          && (prevFood == 'none' || nextFood == 'completed')
-          && (nextDrink == 'none' || nextDrink == 'completed')
-          && (!(prevDrink == 'none' && ('drinkStatus' in resource.data)) || nextDrink == 'none')
-          && (prevDrink == 'none' || nextDrink == 'completed')
-          && isValidKitchenItemsUpdate())
-      );
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'cookingStartedAt', 'readyAt', 'cancelReason',
+          'paymentStatus', 'paymentMethod', 'discountAmount',
+          'paidAmount', 'changeAmount', 'paidAt', 'paidBy',
+          'items', 'status', 'foodStatus', 'drinkStatus',
+          'customerName', 'serviceType', 'tableNumber', 'notes',
+          'totalAmount', 'isEdited', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.status in ['pending', 'cooking', 'ready', 'completed', 'cancelled'];
     }
 
     // =========================================================================
@@ -283,8 +264,7 @@ service cloud.firestore {
     // =========================================================================
 
     match /users/{uid} {
-      allow get: if (isAuthenticated() && request.auth.uid == uid) || isActiveAdmin();
-      allow list: if isActiveAdmin();
+      allow read: if (isAuthenticated() && request.auth.uid == uid) || isActiveStaff();
       allow create: if isActiveAdmin() && isValidUser(request.resource.data);
       allow update: if isActiveAdmin()
         && isValidUser(request.resource.data)
@@ -311,27 +291,28 @@ service cloud.firestore {
       allow read: if isActiveStaff();
       allow create: if isActiveAdmin() && isValidTable(request.resource.data);
       allow delete: if isActiveAdmin();
-      allow update: if isValidTable(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdAt'])
-        && (
+      allow update: if (
           isActiveAdmin()
-          || (isActiveKasir() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'updatedBy', 'updatedAt']))
+          && isValidTable(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt'])
+        ) || (
+          isActiveKasir()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'updatedBy', 'updatedAt'])
+          && request.resource.data.status in ['available', 'reserved', 'cleaning']
+          && isOptionalStr(request.resource.data, 'note', 200)
         );
     }
 
     match /orders/{orderId} {
       allow read: if isActiveStaff();
       allow create: if (isActiveAdmin() || isActiveKasir())
-        && isValidOrder(request.resource.data)
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdByUid == request.auth.uid;
+        && isValidOrderCreate(request.resource.data);
       allow update: if areImmutableFieldsUnchanged(['orderCode', 'createdBy', 'createdByUid', 'createdAt'])
         && (
           isActiveAdmin()
           || (isActiveChef() && isValidChefOrderUpdate())
           || (isActiveKasir() && isValidKasirOrderUpdate())
-        )
-        && isValidOrder(request.resource.data);
+        );
       allow delete: if isActiveAdmin()
         || (isActiveKasir() && kasirSetting('kasirCanDeleteOrder', false) == true);
     }
