@@ -1,4 +1,4 @@
-const CACHE_NAME = 'restoorder-shell-v113';
+const CACHE_NAME = 'restoorder-shell-v118';
 const APP_SHELL_ASSETS = [
   './css/adminlte.css',
   './css/restaurant.css',
@@ -25,6 +25,9 @@ const APP_SHELL_ASSETS = [
   './assets/img/app-icon-192.png',
   './assets/img/app-icon-512.png',
   './assets/img/qr-bayar.jpg',
+  './assets/audio/opening.mp3',
+  './assets/audio/pesanan-baru.mp3',
+  './assets/audio/pesanan-siap.mp3',
   './manifest.webmanifest',
 ];
 

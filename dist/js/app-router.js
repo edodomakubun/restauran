@@ -334,6 +334,11 @@ function showPostLoginSplashIfNeeded() {
   if (greetingEl) greetingEl.textContent = getWelcomeGreetingText();
   document.body.appendChild(splash);
 
+  if (isSoundEnabled() && !globalThis.__openingSoundPlayed) {
+    playChime('welcome_in');
+  }
+  globalThis.__openingSoundPlayed = false;
+
   const logoWrap = splash.querySelector('.app-welcome-logo-wrap');
   const titleWrap = splash.querySelector('.app-welcome-title');
   if (!renderAnimatedBrandLogo(logoWrap, { size: 78, loopPulse: true, interactive: false }) && logoWrap) {

@@ -91,11 +91,28 @@ export function renderAnimatedBrandLogo(
     if (loopPulse) {
       halo.node.animate(
         [
-          { transform: 'scale(0.96)', fillOpacity: 0.14 },
-          { transform: 'scale(1.08)', fillOpacity: 0.28 },
-          { transform: 'scale(0.96)', fillOpacity: 0.14 },
+          { transform: 'scale(0.95)', fillOpacity: 0.14 },
+          { transform: 'scale(1.1)', fillOpacity: 0.3 },
+          { transform: 'scale(0.95)', fillOpacity: 0.14 },
         ],
-        { duration: 2200, delay: 800, iterations: Infinity, easing: 'ease-in-out' }
+        { duration: 2400, delay: 800, iterations: Infinity, easing: 'ease-in-out' }
+      );
+      plate.node.animate(
+        [
+          { transform: 'scale(0.985)' },
+          { transform: 'scale(1.02)' },
+          { transform: 'scale(0.985)' },
+        ],
+        { duration: 3000, delay: 900, iterations: Infinity, easing: 'ease-in-out' }
+      );
+      cutlery.node.animate(
+        [
+          { transform: 'translateY(0px) rotate(0deg)' },
+          { transform: 'translateY(-5px) rotate(-2.5deg)' },
+          { transform: 'translateY(1px) rotate(2deg)' },
+          { transform: 'translateY(0px) rotate(0deg)' },
+        ],
+        { duration: 3600, delay: 950, iterations: Infinity, easing: 'ease-in-out' }
       );
     }
 
@@ -136,7 +153,7 @@ export function renderAnimatedBrandLogo(
  */
 export function renderAnimatedBrandTitle(
   container,
-  { text = 'Dapur Laris Manis', fontSize = 28, width = 360, height = 56, delayMs = 80 } = {}
+  { text = 'Dapur Laris Manis', fontSize = 28, width = 360, height = 56, delayMs = 80, loopLive = false } = {}
 ) {
   if (!container) return null;
   try {
@@ -182,13 +199,34 @@ export function renderAnimatedBrandTitle(
     }
 
     const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const textStrokeLen = 220;
+    label.attr({
+      stroke: '#0d6efd',
+      'stroke-width': 1.15,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'paint-order': 'stroke fill',
+      'stroke-dasharray': textStrokeLen,
+    });
     label.node.animate(
       [
-        { opacity: 0, transform: 'translateY(8px)' },
-        { opacity: 1, transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(8px)', strokeDashoffset: textStrokeLen, fillOpacity: 0.1 },
+        { opacity: 1, transform: 'translateY(0)', strokeDashoffset: 0, fillOpacity: 1 },
       ],
-      { duration: 480, delay: delayMs, fill: 'both', easing: easeOut }
+      { duration: 560, delay: delayMs, fill: 'both', easing: easeOut }
     );
+
+    if (loopLive) {
+      label.attr({ 'stroke-dasharray': '140 80' });
+      label.node.animate(
+        [
+          { strokeDashoffset: textStrokeLen, strokeOpacity: 0.45 },
+          { strokeDashoffset: 0, strokeOpacity: 0.95 },
+          { strokeDashoffset: -textStrokeLen, strokeOpacity: 0.45 },
+        ],
+        { duration: 3400, delay: delayMs + 580, iterations: Infinity, easing: 'linear' }
+      );
+    }
 
     underline.attr({ 'stroke-dasharray': accentW });
     underline.node.animate(
@@ -198,6 +236,18 @@ export function renderAnimatedBrandTitle(
       ],
       { duration: 480, delay: delayMs + 160, fill: 'both', easing: easeOut }
     );
+
+    if (loopLive) {
+      underline.node.style.transformOrigin = `${width / 2}px ${yLine}px`;
+      underline.node.animate(
+        [
+          { transform: 'scaleX(0.86)', opacity: 0.72 },
+          { transform: 'scaleX(1.06)', opacity: 1 },
+          { transform: 'scaleX(0.86)', opacity: 0.72 },
+        ],
+        { duration: 2600, delay: delayMs + 680, iterations: Infinity, easing: 'ease-in-out' }
+      );
+    }
 
     return draw;
   } catch {

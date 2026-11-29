@@ -258,7 +258,69 @@ const CHIME_PATTERNS = {
   ],
 };
 
-export function playChime(type = 'new') {
+const SOUND_FILES = {
+  welcome_in: './assets/audio/opening.mp3',
+  new: './assets/audio/pesanan-baru.mp3',
+  ready: './assets/audio/pesanan-siap.mp3',
+};
+
+const audioCache = new Map();
+let audioUnlocked = false;
+
+function getOrCreateAudio(src) {
+  let audio = audioCache.get(src);
+  if (!audio && typeof Audio !== 'undefined') {
+    audio = new Audio(src);
+    audio.preload = 'auto';
+    audioCache.set(src, audio);
+  }
+  return audio || null;
+}
+
+export function unlockAudioFiles() {
+  try {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Abaikan
+  }
+  if (audioUnlocked || typeof Audio === 'undefined') return;
+  audioUnlocked = true;
+  for (const src of Object.values(SOUND_FILES)) {
+    try {
+      const audio = getOrCreateAudio(src);
+      if (!audio) continue;
+      const prevMuted = audio.muted;
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = prevMuted;
+        }).catch(() => {
+          audio.muted = prevMuted;
+          audioUnlocked = false;
+        });
+      } else {
+        audio.muted = prevMuted;
+      }
+    } catch {
+      // Abaikan
+    }
+  }
+}
+
+if (typeof document !== 'undefined' && !document.documentElement.dataset.audioUnlockBound) {
+  document.documentElement.dataset.audioUnlockBound = '1';
+  const onFirstGesture = () => unlockAudioFiles();
+  document.addEventListener('pointerdown', onFirstGesture, { capture: true, once: true, passive: true });
+  document.addEventListener('keydown', onFirstGesture, { capture: true, once: true, passive: true });
+}
+
+function playOscillatorChime(type = 'new') {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
@@ -287,6 +349,30 @@ export function playChime(type = 'new') {
   } catch {
     // Abaikan jika autoplay diblokir
   }
+}
+
+export function playChime(type = 'new') {
+  const fileSrc = SOUND_FILES[type];
+  if (fileSrc && typeof Audio !== 'undefined') {
+    try {
+      const audio = getOrCreateAudio(fileSrc);
+      if (audio) {
+        audio.muted = false;
+        audio.volume = 0.9;
+        audio.currentTime = 0;
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            playOscillatorChime(type);
+          });
+        }
+        return;
+      }
+    } catch {
+      // Fallback ke oscillator jika Audio gagal
+    }
+  }
+  playOscillatorChime(type);
 }
 
 export function createOrderNotifier(onEvent) {
